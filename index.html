@@ -2473,7 +2473,7 @@
           };
 
           if (ex.mode === 'reps') {
-            item.beforeText = `${orig.reps}次 · 休${orig.rest}s`;
+            item.beforeText = `${orig.perSide ? '每侧' : ''}${orig.reps}次 · 休${orig.rest}s`;
             if (actionType === 'fast_up' || actionType === 'steady_up') {
               const delta = actionType === 'fast_up' ? 2 : 1;
               const proposed = orig.reps + delta;
@@ -2490,9 +2490,11 @@
               ex.reps = Math.max(3, orig.reps - dec);
               ex.rest = Math.min(180, orig.rest + 15);
             }
-            item.afterText = `${ex.reps}次 · 休${ex.rest}s`;
+            item.afterText = `${ex.perSide ? '每侧' : ''}${ex.reps}次 · 休${ex.rest}s`;
           } else if (ex.mode === 'static') {
-            item.beforeText = `${orig.duration}秒 · 休${orig.rest}s`;
+            item.beforeText = orig.perSide
+              ? `每侧${orig.duration}秒(共${orig.duration * 2}秒) · 休${orig.rest}s`
+              : `${orig.duration}秒 · 休${orig.rest}s`;
             if (actionType === 'fast_up' || actionType === 'steady_up') {
               const delta = actionType === 'fast_up' ? 10 : 5;
               const proposed = orig.duration + delta;
@@ -2508,7 +2510,9 @@
               ex.duration = Math.max(15, orig.duration - 10);
               ex.rest = Math.min(180, orig.rest + 15);
             }
-            item.afterText = `${ex.duration}秒 · 休${ex.rest}s`;
+            item.afterText = ex.perSide
+              ? `每侧${ex.duration}秒(共${ex.duration * 2}秒) · 休${ex.rest}s`
+              : `${ex.duration}秒 · 休${ex.rest}s`;
           } else if (ex.mode === 'cardio') {
             const minRest = orig.minRest || 20;
             const maxSets = orig.cap || 12;
@@ -2827,6 +2831,10 @@
                 </div>
               </div>
             </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);margin:2px 0 6px;">
+              <input type="checkbox" data-field="perSide" data-idx="${idx}" ${ex.perSide ? 'checked' : ''}>
+              单侧动作（左右各做一遍：计时自动翻倍，中途提示换边）
+            </label>
             <div class="field-group">
               <label class="field-label">节奏与动作提示</label>
               <textarea class="field-textarea" data-field="cue" data-idx="${idx}">${escapeHtml(ex.cue)}</textarea>
@@ -2952,7 +2960,9 @@
           const idx = Number(t.dataset.idx);
           const f = t.dataset.field;
           if (isNaN(idx) || !f) return;
-          if (['sets', 'reps', 'duration', 'rest', 'cap', 'reset', 'level'].includes(f)) {
+          if (f === 'perSide') {
+            state.editingDraft[idx].perSide = Boolean(t.checked);
+          } else if (['sets', 'reps', 'duration', 'rest', 'cap', 'reset', 'level'].includes(f)) {
             state.editingDraft[idx][f] = Math.max(0, Number(t.value) || 0);
           } else {
             state.editingDraft[idx][f] = t.value;
@@ -3046,6 +3056,7 @@
             const parsed = JSON.parse(document.getElementById('backup-textarea').value.trim());
             if (!Array.isArray(parsed.workouts)) throw new Error('invalid');
             state.workouts = parsed.workouts;
+            migrateWorkouts(state.workouts);
             if (Array.isArray(parsed.logs)) state.logs = parsed.logs;
             if (parsed.settings) state.settings = Object.assign({ sound: true, voice: true }, parsed.settings);
             saveWorkouts(); saveLogs(); saveSettings();
