@@ -11,20 +11,63 @@
 </head>
 <body>
   <!-- ========================================================================
-       访问密码门
+       登录 / 注册门禁（多账号 · 数据隔离）
        ======================================================================== -->
   <div id="lock-gate" class="lock-gate">
-    <div class="lock-box">
-      <div class="lock-icon">🔒</div>
+    <div class="auth-box">
+      <div class="lock-icon">🔐</div>
       <h2 class="lock-title">极简力量训练</h2>
-      <p class="lock-sub">请输入访问密码</p>
-      <input id="lock-input" class="field-input" type="password" inputmode="numeric" autocomplete="off" placeholder="访问密码">
-      <div id="lock-error" class="lock-error"></div>
-      <button id="lock-submit" class="btn-block btn-emerald">解锁</button>
+      <p class="lock-sub">登录账号，云端 + 本地双备份你的训练数据</p>
+
+      <div class="auth-tabs" id="auth-tabs">
+        <button class="auth-tab active" data-auth-tab="login">登录</button>
+        <button class="auth-tab" data-auth-tab="register">注册</button>
+      </div>
+
+      <div id="auth-login-panel">
+        <input id="auth-login-username" class="field-input auth-input" type="text" autocapitalize="off" autocomplete="username" placeholder="用户名（3-20 位字母 / 数字 / 下划线）">
+        <input id="auth-login-password" class="field-input auth-input" type="password" autocomplete="current-password" placeholder="密码">
+        <button id="btn-auth-login" class="btn-block btn-emerald">登录</button>
+      </div>
+
+      <div id="auth-register-panel" class="hidden">
+        <input id="auth-reg-username" class="field-input auth-input" type="text" autocapitalize="off" autocomplete="off" placeholder="用户名（3-20 位字母 / 数字 / 下划线）">
+        <input id="auth-reg-password" class="field-input auth-input" type="password" autocomplete="new-password" placeholder="设置密码（至少 6 位）">
+        <input id="auth-reg-invite" class="field-input auth-input" type="text" autocomplete="off" placeholder="邀请码（向管理员获取）">
+        <button id="btn-auth-register" class="btn-block btn-emerald">注册并进入</button>
+      </div>
+
+      <div id="auth-error" class="lock-error"></div>
+
+      <details class="auth-details">
+        <summary>服务器 / Worker 地址配置</summary>
+        <input id="auth-worker-url" class="field-input auth-input" type="url" placeholder="https://your-worker.workers.dev" autocomplete="off">
+        <p class="auth-hint">仅首次填写即可，会保存在本机；同一台设备上的账号共用此服务器地址。</p>
+      </details>
+
+      <button id="btn-auth-guest" class="auth-guest-link">暂不注册，以本地访客模式体验</button>
     </div>
   </div>
 
   <div class="app-shell">
+    <!-- 顶部用户胶囊 + 同步微型提示 -->
+    <div class="user-bar" id="user-bar">
+      <button class="user-pill" id="user-pill" data-sync="idle" title="账号与云端同步">
+        <span class="user-dot"></span>
+        <span id="user-pill-name">未登录</span>
+      </button>
+      <span class="sync-hint" id="sync-hint"></span>
+    </div>
+
+    <!-- 旧版单机数据一键导入提示条 -->
+    <div id="legacy-banner" class="legacy-banner hidden">
+      <div class="legacy-banner-text">检测到本机原有训练课表与记录，是否导入到当前账号？</div>
+      <div class="legacy-banner-actions">
+        <button class="btn-amber-sm" id="btn-legacy-import">导入本机原有数据</button>
+        <button class="mini-btn" id="btn-legacy-dismiss">忽略</button>
+      </div>
+    </div>
+
     <!-- ======================================================================
          Tab 1：训练首页
          ====================================================================== -->
@@ -133,7 +176,7 @@
             <input class="field-input" id="api-worker-url" type="url" placeholder="https://your-worker.workers.dev" autocomplete="off">
           </div>
           <p style="font-size:11px;color:var(--text-muted);line-height:1.5;margin:6px 0 0;">
-            访问密码会自动作为请求头 X-Access-Pin 携带，前端不保存 DeepSeek API Key。部署步骤见仓库 worker/README.md。
+            登录后请求会自动携带账号会话 Token（Authorization: Bearer），前端不保存 DeepSeek API Key。部署步骤见仓库 worker/README.md。
           </p>
         </div>
 
@@ -181,7 +224,7 @@
       </div>
       <div class="card" style="display:flex;flex-direction:column;gap:10px;">
         <button class="btn-block btn-elevated" id="btn-open-backup">导出 / 导入 JSON 备份</button>
-        <button class="btn-block btn-elevated" id="btn-lock-gate">锁定页面（需重新输入密码）</button>
+        <button class="btn-block btn-elevated" id="btn-lock-gate">退出登录 / 锁定页面</button>
         <button class="btn-block btn-coral-outline" id="btn-reset-all">重置为初始高阶课表</button>
       </div>
     </main>
@@ -419,6 +462,44 @@
       <div class="modal-actions">
         <button class="btn-block btn-elevated" id="btn-confirm-cancel">取消</button>
         <button class="btn-block btn-coral-outline" id="btn-confirm-ok">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       弹窗 4：账号与云端同步
+       ======================================================================== -->
+  <div class="modal-backdrop center hidden" id="modal-account">
+    <div class="modal-sheet">
+      <h3 class="modal-title">账号与云端同步</h3>
+      <div id="account-info" class="account-info"></div>
+      <div class="modal-actions" style="margin-bottom:8px;">
+        <button class="btn-block btn-elevated" id="btn-sync-now">立即云端同步</button>
+        <button class="btn-block btn-coral-outline" id="btn-logout">退出 / 切换账号</button>
+      </div>
+      <button class="btn-block btn-elevated" id="btn-close-account">关闭</button>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       弹窗 5：登录过期后重新登录（保留未提交内容）
+       ======================================================================== -->
+  <div class="modal-backdrop center hidden" id="modal-relogin">
+    <div class="modal-sheet">
+      <h3 class="modal-title">登录已过期</h3>
+      <p class="modal-desc">为保护你的训练数据，请输入密码重新登录；当前页面已填写的内容会保留，重新登录后可继续提交。</p>
+      <div class="field-group" style="margin-bottom:10px;">
+        <label class="field-label">账号</label>
+        <input class="field-input" id="relogin-username" type="text" readonly>
+      </div>
+      <div class="field-group" style="margin-bottom:10px;">
+        <label class="field-label">密码</label>
+        <input class="field-input" id="relogin-password" type="password" autocomplete="current-password" placeholder="输入密码重新登录">
+      </div>
+      <div id="relogin-error" class="lock-error"></div>
+      <div class="modal-actions">
+        <button class="btn-block btn-elevated" id="btn-relogin-cancel">稍后再说</button>
+        <button class="btn-block btn-emerald" id="btn-relogin-submit">重新登录</button>
       </div>
     </div>
   </div>

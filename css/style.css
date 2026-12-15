@@ -1426,3 +1426,208 @@ button:active {
   .chat-bubble { max-width: 92%; }
   .choice-chip { font-size: 11.5px; padding: 7px 8px; }
 }
+
+/* ==========================================================================
+   多账号：登录/注册门禁、顶部用户胶囊与同步提示、账号弹窗、旧数据导入条
+   ========================================================================== */
+.auth-box {
+  width: 100%;
+  max-width: 360px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--bg-card, #161A20);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.16));
+  border-radius: 20px;
+  padding: 26px 20px 18px;
+  text-align: center;
+}
+.auth-tabs {
+  display: flex;
+  gap: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  padding: 4px;
+  margin-bottom: 14px;
+}
+.auth-tab {
+  flex: 1;
+  height: 34px;
+  border-radius: var(--radius-full);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.auth-tab.active {
+  background: var(--emerald);
+  color: #052e16;
+}
+.auth-input {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 11px 12px;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-align: left;
+}
+.auth-box .btn-block { margin-top: 4px; }
+.auth-box .btn-block:disabled { opacity: 0.55; }
+.auth-details {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-subtle);
+  text-align: left;
+}
+.auth-details summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.auth-details summary::-webkit-details-marker { display: none; }
+.auth-details summary::after {
+  content: '▾';
+  font-size: 11px;
+  transition: transform 0.15s ease;
+}
+.auth-details[open] summary::after { transform: rotate(180deg); }
+.auth-details .auth-input { margin-top: 10px; }
+.auth-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-top: -2px;
+}
+.auth-guest-link {
+  margin-top: 10px;
+  padding: 6px 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth-guest-link:disabled { opacity: 0.5; }
+
+/* 顶部用户胶囊 */
+.user-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 0;
+  min-height: 40px;
+}
+.user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 190px;
+  padding: 5px 11px;
+  border-radius: var(--radius-full);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+#user-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.user-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.user-pill[data-sync="local"] .user-dot { background: var(--sky); }
+.user-pill[data-sync="synced"] .user-dot { background: var(--emerald); }
+.user-pill[data-sync="syncing"] .user-dot {
+  background: var(--amber);
+  animation: syncPulse 0.9s ease-in-out infinite;
+}
+.user-pill[data-sync="error"] .user-dot { background: var(--coral); }
+@keyframes syncPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.sync-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  min-width: 0;
+}
+.sync-hint.is-ok { color: var(--emerald); }
+.sync-hint.is-syncing { color: var(--amber); }
+.sync-hint.is-error { color: var(--coral); }
+
+/* 旧版单机数据一键导入条 */
+.legacy-banner {
+  margin: 8px 16px 0;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--amber-bg);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: var(--radius-sm);
+}
+.legacy-banner-text {
+  flex: 1 1 170px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.legacy-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 账号弹窗信息 */
+.account-info {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 12px;
+}
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.account-row b {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+.account-help {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+/* 手机端 390px 适配（多账号界面） */
+@media (max-width: 420px) {
+  .auth-box { padding: 22px 16px 16px; }
+  .user-bar { padding: 8px 12px 0; }
+  .legacy-banner { margin: 8px 12px 0; }
+  .user-pill { max-width: 160px; }
+  .legacy-banner-actions { width: 100%; }
+  .legacy-banner-actions .btn-amber-sm { flex: 1; text-align: center; }
+}

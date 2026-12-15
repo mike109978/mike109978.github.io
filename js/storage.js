@@ -1,20 +1,23 @@
 // @ts-nocheck
 /* ==========================================================================
-   storage.js —— 4 份核心 JSON 的读写、旧版 localStorage 平滑迁移、
-   备份导出（默认脱敏）/ 导入，以及课表数据结构与展示工具函数
+   storage.js —— 多账号命名空间隔离读写、云端+本地双备份同步队列、
+   旧版单机数据检测与一键导入、备份导出（默认脱敏）/ 导入，
+   以及课表数据结构与展示工具函数
    ========================================================================== */
 
 export const KEYS = {
   CONFIG: 'coach_api_config',
+  SETTINGS: 'mst_pro_settings_v2',
+  AUTH: 'coach_auth_v1',
+  // 旧版单用户键（保留原名，仅用于迁移检测/导入，不再直接读写）
   PROFILE: 'coach_user_profile',
   PLAN: 'coach_workout_plan',
   LOGS: 'coach_workout_logs',
-  SETTINGS: 'mst_pro_settings_v2',
-  GATE: 'mst_pro_gate_v1',
-  ACCESS_PIN: 'coach_access_pin_v1',
   LEGACY_WORKOUTS: 'mst_pro_workouts_v2',
   LEGACY_LOGS: 'mst_pro_logs_v2'
 };
+
+export const GUEST_USER = 'guest@local';
 
 export const PROFILE_DIMENSIONS = [
   { key: 'goals', label: '核心目标与体形' },
@@ -372,6 +375,416 @@ export function convertLegacyLog(l) {
   });
 }
 
+/* ---------------------------- 账号会话与用户命名空间 ---------------------------- */
+export function loadAuthSession() {
+  try {
+    const raw = lsGet(KEYS.AUTH);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s || typeof s !== 'object' || !s.username) return null;
+    return s;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function saveAuthSession(session) {
+  const prev = loadAuthSession();
+  const next = Object.assign({}, prev || {}, session || {});
+  if (next.mode === 'guest') {
+    next.username = GUEST_USER;
+    next.token = '';
+  }
+  if (!next.username) return null;
+  lsSet(KEYS.AUTH, JSON.stringify(next));
+  if (!prev || prev.username !== next.username || prev.mode !== next.mode) {
+    resetSyncRuntime();
+  }
+  return next;
+}
+
+export function clearAuthSession() {
+  try { localStorage.removeItem(KEYS.AUTH); } catch (e) { /* ignore */ }
+  resetSyncRuntime();
+}
+
+export function getAuthSession() {
+  return loadAuthSession();
+}
+
+export function getCurrentUsername() {
+  const s = loadAuthSession();
+  return s && s.username ? s.username : null;
+}
+
+export function isCloudSession() {
+  const s = loadAuthSession();
+  return Boolean(s && s.mode === 'cloud' && s.username && s.token);
+}
+
+export function getSessionToken() {
+  const s = loadAuthSession();
+  return s && s.mode === 'cloud' && s.token ? String(s.token) : '';
+}
+
+export function getWorkerBaseUrl(cfg) {
+  const c = cfg || loadConfig();
+  let base = String(c.workerUrl || '').trim();
+  if (!base) return '';
+  base = base.replace(/\/+$/, '');
+  base = base.replace(/\/api\/(chat|data)$/i, '');
+  return base.replace(/\/+$/, '');
+}
+
+function userKeys(username) {
+  const u = username || getCurrentUsername();
+  if (!u) return null;
+  const p = `coach_u_${u}_`;
+  return {
+    profile: `${p}profile`,
+    plan: `${p}plan`,
+    logs: `${p}logs`,
+    meta: `${p}meta`
+  };
+}
+
+function defaultMeta() {
+  return { updatedAt: 0, lastSyncAt: 0, legacyPrompted: false, legacyImported: false };
+}
+
+function loadMeta(username) {
+  const ks = userKeys(username);
+  if (!ks) return defaultMeta();
+  try {
+    const raw = lsGet(ks.meta);
+    if (!raw) return defaultMeta();
+    return Object.assign(defaultMeta(), JSON.parse(raw));
+  } catch (e) {
+    return defaultMeta();
+  }
+}
+
+function saveMeta(username, meta) {
+  const ks = userKeys(username);
+  if (!ks) return;
+  lsSet(ks.meta, JSON.stringify(Object.assign(defaultMeta(), meta || {})));
+}
+
+export function getCurrentMeta() {
+  return loadMeta();
+}
+
+/* ---------------------------- 云同步引擎 ---------------------------- */
+const syncState = { status: 'idle', message: '', lastSyncAt: 0, lastAction: '' };
+const syncListeners = new Set();
+let pushTimer = null;
+let pushChain = Promise.resolve();
+let syncPromise = null;
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = typeof fn === 'function' ? fn : null;
+}
+
+export function notifyUnauthorized() {
+  if (unauthorizedHandler) {
+    try { unauthorizedHandler(); } catch (e) { /* ignore */ }
+  }
+}
+
+export function getSyncState() {
+  return Object.assign({}, syncState);
+}
+
+export function subscribeSyncStatus(fn) {
+  if (typeof fn !== 'function') return function () {};
+  syncListeners.add(fn);
+  try { fn(getSyncState()); } catch (e) { /* ignore */ }
+  return function () { syncListeners.delete(fn); };
+}
+
+function setSyncState(patch) {
+  const before = JSON.stringify(syncState);
+  Object.assign(syncState, patch || {});
+  if (JSON.stringify(syncState) === before) return;
+  const snap = getSyncState();
+  syncListeners.forEach(fn => {
+    try { fn(snap); } catch (e) { /* ignore */ }
+  });
+}
+
+function resetSyncRuntime() {
+  if (pushTimer) {
+    clearTimeout(pushTimer);
+    pushTimer = null;
+  }
+  pushChain = Promise.resolve();
+  syncPromise = null;
+  setSyncState({ status: 'idle', message: '', lastSyncAt: 0, lastAction: '' });
+}
+
+function readProfileFor(username) {
+  const ks = userKeys(username);
+  if (!ks) return null;
+  try {
+    const raw = lsGet(ks.profile);
+    if (!raw) return null;
+    return Object.assign(defaultProfile(), JSON.parse(raw));
+  } catch (e) {
+    return null;
+  }
+}
+
+function readPlanFor(username) {
+  const ks = userKeys(username);
+  if (!ks) return null;
+  try {
+    const raw = lsGet(ks.plan);
+    if (!raw) return null;
+    return normalizePlan(JSON.parse(raw));
+  } catch (e) {
+    return null;
+  }
+}
+
+function readLogsFor(username) {
+  const ks = userKeys(username);
+  if (!ks) return [];
+  try {
+    const raw = lsGet(ks.logs);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.map(normalizeLog) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function hasUserLocalData(username) {
+  const ks = userKeys(username);
+  if (!ks) return false;
+  return Boolean(lsGet(ks.profile) || lsGet(ks.plan) || lsGet(ks.logs));
+}
+
+function touchUserData() {
+  const username = getCurrentUsername();
+  const ks = userKeys(username);
+  if (!ks) return;
+  const meta = loadMeta(username);
+  meta.updatedAt = Date.now();
+  saveMeta(username, meta);
+  scheduleCloudPush();
+}
+
+function scheduleCloudPush() {
+  if (!isCloudSession()) {
+    setSyncState({ status: 'local', message: '' });
+    return;
+  }
+  setSyncState({ status: 'pending', message: '待同步' });
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    pushTimer = null;
+    pushCloudNow().catch(() => {});
+  }, 700);
+}
+
+async function cloudRequest(path, options) {
+  const base = getWorkerBaseUrl();
+  if (!base) {
+    const err = new Error('未配置 Worker 地址');
+    err.code = 'no_worker';
+    throw err;
+  }
+  const token = getSessionToken();
+  if (!token) {
+    const err = new Error('登录已过期，请重新登录');
+    err.code = 'unauthorized';
+    err.status = 401;
+    notifyUnauthorized();
+    throw err;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let res;
+  try {
+    res = await fetch(`${base}${path}`, {
+      method: (options && options.method) || 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: options && options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal
+    });
+  } catch (e) {
+    const err = new Error(e && e.name === 'AbortError' ? '云端同步超时' : '云端同步失败（网络异常）');
+    err.code = 'network';
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+  let data = null;
+  const text = await res.text();
+  try { data = JSON.parse(text); } catch (e) { /* ignore */ }
+  if (res.status === 401) {
+    const err = new Error((data && data.message) || '登录已过期，请重新登录');
+    err.code = 'unauthorized';
+    err.status = 401;
+    notifyUnauthorized();
+    throw err;
+  }
+  if (!res.ok) {
+    const err = new Error((data && (data.message || data.error)) || `云端返回错误（HTTP ${res.status}）`);
+    err.code = 'http';
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function normalizeCloudSnapshot(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    profile: s.profile && typeof s.profile === 'object' ? s.profile : null,
+    plan: s.plan && typeof s.plan === 'object' ? s.plan : null,
+    logs: Array.isArray(s.logs) ? s.logs : [],
+    updatedAt: Number(s.updatedAt) || 0
+  };
+}
+
+function cloudSnapshotIsEmpty(snap) {
+  return !snap.profile && !snap.plan && (!snap.logs || snap.logs.length === 0);
+}
+
+function applyCloudSnapshot(snap) {
+  const username = getCurrentUsername();
+  const ks = userKeys(username);
+  if (!ks) return;
+  const profile = snap.profile && typeof snap.profile === 'object'
+    ? Object.assign(defaultProfile(), snap.profile)
+    : defaultProfile();
+  const plan = snap.plan ? normalizePlan(snap.plan) : defaultPlan();
+  const logs = Array.isArray(snap.logs) ? snap.logs.map(normalizeLog) : [];
+  lsSet(ks.profile, JSON.stringify(profile));
+  lsSet(ks.plan, JSON.stringify(plan));
+  lsSet(ks.logs, JSON.stringify(logs));
+  const meta = loadMeta(username);
+  meta.updatedAt = Number(snap.updatedAt) || Date.now();
+  saveMeta(username, meta);
+}
+
+async function doPushCloud() {
+  if (!isCloudSession()) {
+    setSyncState({ status: 'local', message: '' });
+    return { ok: false, skipped: true };
+  }
+  const username = getCurrentUsername();
+  const meta = loadMeta(username);
+  const payload = {
+    profile: readProfileFor(username),
+    plan: readPlanFor(username),
+    logs: readLogsFor(username),
+    updatedAt: meta.updatedAt || Date.now()
+  };
+  setSyncState({ status: 'syncing', message: '同步中…' });
+  try {
+    await cloudRequest('/api/data', { method: 'POST', body: payload });
+    const now = Date.now();
+    const m = loadMeta(username);
+    m.lastSyncAt = now;
+    saveMeta(username, m);
+    setSyncState({ status: 'synced', message: '已同步', lastSyncAt: now, lastAction: 'push' });
+    return { ok: true, updatedAt: payload.updatedAt };
+  } catch (err) {
+    setSyncState({
+      status: 'error',
+      message: err && err.code === 'unauthorized' ? '登录已过期，请重新登录' : '云端同步失败（已保存在本机）'
+    });
+    throw err;
+  }
+}
+
+export function pushCloudNow() {
+  const task = pushChain.then(() => doPushCloud());
+  pushChain = task.catch(() => {});
+  return task;
+}
+
+async function doSync(prefetchedCloud) {
+  if (!isCloudSession()) {
+    setSyncState({ status: 'local', message: '' });
+    return { action: 'local' };
+  }
+  if (!getWorkerBaseUrl()) {
+    setSyncState({ status: 'error', message: '未配置 Worker 地址' });
+    return { action: 'error' };
+  }
+  const username = getCurrentUsername();
+  setSyncState({ status: 'syncing', message: '同步中…' });
+  let rawCloud = prefetchedCloud;
+  if (!rawCloud) {
+    try {
+      rawCloud = await cloudRequest('/api/data', { method: 'GET' });
+    } catch (err) {
+      setSyncState({
+        status: 'error',
+        message: err && err.code === 'unauthorized' ? '登录已过期，请重新登录' : '云端同步失败（已保存在本机）'
+      });
+      throw err;
+    }
+  }
+  const cloud = normalizeCloudSnapshot(rawCloud);
+  const meta = loadMeta(username);
+  const localUpdatedAt = Number(meta.updatedAt) || 0;
+  const cloudUpdatedAt = cloud.updatedAt;
+  const cloudEmpty = cloudSnapshotIsEmpty(cloud);
+
+  // 云端更新且非空：拉取覆盖本地
+  if (cloudUpdatedAt > localUpdatedAt && !cloudEmpty) {
+    applyCloudSnapshot(cloud);
+    const now = Date.now();
+    const m = loadMeta(username);
+    m.lastSyncAt = now;
+    saveMeta(username, m);
+    setSyncState({ status: 'synced', message: '已同步', lastSyncAt: now, lastAction: 'pull' });
+    return { action: 'pull' };
+  }
+
+  // 本地与云端时间一致且云端非空：已同步
+  if (!cloudEmpty && localUpdatedAt === cloudUpdatedAt) {
+    const now = Date.now();
+    const m = loadMeta(username);
+    m.lastSyncAt = now;
+    saveMeta(username, m);
+    setSyncState({ status: 'synced', message: '已同步', lastSyncAt: now, lastAction: 'noop' });
+    return { action: 'noop' };
+  }
+
+  // 本地更新（或云端为空但本地有数据）：推送云端
+  const localHasData = localUpdatedAt > 0 || hasUserLocalData(username);
+  if (localHasData && (!cloudEmpty ? localUpdatedAt > cloudUpdatedAt : true)) {
+    await doPushCloud();
+    return { action: 'push' };
+  }
+
+  const now = Date.now();
+  const m = loadMeta(username);
+  m.lastSyncAt = now;
+  saveMeta(username, m);
+  setSyncState({ status: 'synced', message: '已同步', lastSyncAt: now, lastAction: 'noop' });
+  return { action: 'noop' };
+}
+
+export function syncNow(prefetchedCloud) {
+  if (syncPromise) return syncPromise;
+  const p = doSync(prefetchedCloud).finally(() => {
+    if (syncPromise === p) syncPromise = null;
+  });
+  syncPromise = p;
+  return p;
+}
+
 /* ---------------------------- 读写 4 份核心 JSON ---------------------------- */
 export function loadConfig() {
   try {
@@ -389,53 +802,46 @@ export function saveConfig(cfg) {
 }
 
 export function loadProfile() {
-  try {
-    const raw = lsGet(KEYS.PROFILE);
-    if (!raw) return defaultProfile();
-    const p = JSON.parse(raw);
-    return Object.assign(defaultProfile(), p);
-  } catch (e) {
-    return defaultProfile();
-  }
+  return readProfileFor(getCurrentUsername()) || defaultProfile();
 }
 export function saveProfile(profile) {
   const p = Object.assign(defaultProfile(), profile || {});
-  lsSet(KEYS.PROFILE, JSON.stringify(p));
+  const ks = userKeys();
+  if (!ks) return p;
+  lsSet(ks.profile, JSON.stringify(p));
+  touchUserData();
   return p;
 }
 
 export function loadPlan() {
-  try {
-    const raw = lsGet(KEYS.PLAN);
-    if (!raw) return defaultPlan();
-    return normalizePlan(JSON.parse(raw));
-  } catch (e) {
-    return defaultPlan();
-  }
+  return readPlanFor(getCurrentUsername()) || defaultPlan();
 }
 export function savePlan(plan) {
   const p = normalizePlan(Object.assign({}, plan, { updatedAt: Date.now() }));
-  lsSet(KEYS.PLAN, JSON.stringify(p));
+  const ks = userKeys();
+  if (!ks) return p;
+  lsSet(ks.plan, JSON.stringify(p));
+  touchUserData();
   return p;
 }
 
 export function loadLogs() {
-  try {
-    const raw = lsGet(KEYS.LOGS);
-    if (!raw) return [];
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.map(normalizeLog) : [];
-  } catch (e) {
-    return [];
-  }
+  return readLogsFor(getCurrentUsername());
 }
 export function saveLogs(logs) {
-  lsSet(KEYS.LOGS, JSON.stringify((logs || []).map(normalizeLog)));
+  const ks = userKeys();
+  if (!ks) return;
+  lsSet(ks.logs, JSON.stringify((logs || []).map(normalizeLog)));
+  touchUserData();
 }
 export function addLog(log) {
   const logs = loadLogs();
   logs.push(normalizeLog(log));
-  saveLogs(logs);
+  const ks = userKeys();
+  if (ks) {
+    lsSet(ks.logs, JSON.stringify(logs.map(normalizeLog)));
+    touchUserData();
+  }
   return logs;
 }
 
@@ -453,51 +859,89 @@ export function saveSettings(settings) {
   return s;
 }
 
-export function getAccessPin() {
-  return lsGet(KEYS.ACCESS_PIN) || '';
+/* ---------------------------- 旧版单机数据检测与一键导入 ---------------------------- */
+function hasLegacyRawData() {
+  return Boolean(
+    lsGet(KEYS.PROFILE) || lsGet(KEYS.PLAN) || lsGet(KEYS.LOGS) ||
+    lsGet(KEYS.LEGACY_WORKOUTS) || lsGet(KEYS.LEGACY_LOGS)
+  );
 }
-export function setAccessPin(pin) {
-  lsSet(KEYS.ACCESS_PIN, String(pin || ''));
+
+function readProfileForLegacy() {
+  try {
+    const raw = lsGet(KEYS.PROFILE);
+    if (raw) return Object.assign(defaultProfile(), JSON.parse(raw));
+  } catch (e) { /* ignore */ }
+  return defaultProfile();
 }
 
-/* ---------------------------- 旧数据迁移 ---------------------------- */
-export function migrateLegacy() {
-  // 课表：新库缺失时从旧键迁移，旧键保持只读不删除
-  if (!lsGet(KEYS.PLAN)) {
-    const legacy = lsGet(KEYS.LEGACY_WORKOUTS);
-    if (legacy) {
-      try {
-        savePlan(normalizePlan({ workouts: JSON.parse(legacy) }));
-      } catch (e) {
-        savePlan(defaultPlan());
-      }
-    } else {
-      savePlan(defaultPlan());
-    }
-  } else {
-    // 已存在的新课表也每次规范化一次（保证动作有 id 且字段齐全）
-    savePlan(loadPlan());
-  }
+function readPlanForLegacy() {
+  try {
+    const raw = lsGet(KEYS.PLAN);
+    if (raw) return normalizePlan(JSON.parse(raw));
+  } catch (e) { /* ignore */ }
+  try {
+    const legacyRaw = lsGet(KEYS.LEGACY_WORKOUTS);
+    if (legacyRaw) return normalizePlan({ workouts: JSON.parse(legacyRaw) });
+  } catch (e) { /* ignore */ }
+  return defaultPlan();
+}
 
-  // 日志：新库缺失时从旧键迁移
-  if (!lsGet(KEYS.LOGS)) {
-    const legacyLogs = lsGet(KEYS.LEGACY_LOGS);
-    if (legacyLogs) {
-      try {
-        const arr = JSON.parse(legacyLogs);
-        saveLogs(Array.isArray(arr) ? arr.map(convertLegacyLog) : []);
-      } catch (e) {
-        saveLogs([]);
-      }
-    } else {
-      saveLogs([]);
+function readLogsForLegacy() {
+  try {
+    const raw = lsGet(KEYS.LOGS);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr.map(normalizeLog) : [];
     }
-  } else {
-    saveLogs(loadLogs());
-  }
+  } catch (e) { /* ignore */ }
+  try {
+    const legacyRaw = lsGet(KEYS.LEGACY_LOGS);
+    if (legacyRaw) {
+      const arr = JSON.parse(legacyRaw);
+      return Array.isArray(arr) ? arr.map(convertLegacyLog) : [];
+    }
+  } catch (e) { /* ignore */ }
+  return [];
+}
 
-  if (!lsGet(KEYS.CONFIG)) saveConfig(DEFAULT_CONFIG);
-  if (!lsGet(KEYS.PROFILE)) saveProfile(defaultProfile());
+export function hasLegacyUnmigratedData() {
+  const username = getCurrentUsername();
+  if (!username) return false;
+  const meta = loadMeta(username);
+  if (meta.legacyImported || meta.legacyPrompted) return false;
+  if (hasUserLocalData(username)) return false;
+  return hasLegacyRawData();
+}
+
+export function importLegacyLocalData() {
+  const username = getCurrentUsername();
+  const ks = userKeys(username);
+  if (!ks) throw new Error('尚未登录');
+  if (hasUserLocalData(username)) throw new Error('当前账号已有训练数据，无需导入');
+
+  const profile = readProfileForLegacy();
+  const plan = readPlanForLegacy();
+  const logs = readLogsForLegacy();
+
+  lsSet(ks.profile, JSON.stringify(profile));
+  lsSet(ks.plan, JSON.stringify(plan));
+  lsSet(ks.logs, JSON.stringify(logs));
+  const meta = loadMeta(username);
+  meta.legacyImported = true;
+  meta.legacyPrompted = true;
+  meta.updatedAt = Date.now();
+  saveMeta(username, meta);
+  scheduleCloudPush();
+  return { profile, plan, logs };
+}
+
+export function dismissLegacyPrompt() {
+  const username = getCurrentUsername();
+  if (!username) return;
+  const meta = loadMeta(username);
+  meta.legacyPrompted = true;
+  saveMeta(username, meta);
 }
 
 /* ---------------------------- 备份导出/导入 ---------------------------- */

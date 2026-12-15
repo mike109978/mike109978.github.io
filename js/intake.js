@@ -280,6 +280,16 @@ function applyPendingPlan() {
   if (deps.onApplied) deps.onApplied(saved);
 }
 
+export function resetIntakeState() {
+  intake.messages = [];
+  intake.quickReplies = [];
+  intake.ready = false;
+  intake.pendingPlan = null;
+  intake.busy = false;
+  const box = document.getElementById('intake-plan-box');
+  if (box) box.classList.add('hidden');
+}
+
 export function refreshIntakeEntry() {
   const sub = document.getElementById('intake-entry-sub');
   if (!sub) return;

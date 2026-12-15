@@ -7,7 +7,7 @@ import {
   loadPlan, savePlan, loadProfile, loadLogs, addLog,
   normalizeExercise, formatDateKey, formatSec, escapeHtml, clone
 } from './storage.js';
-import { callChatJSON, isLLMConfigured, describeError } from './llm.js';
+import { callChatJSON, isLLMConfigured, describeError, isCustomMode } from './llm.js';
 import { buildReviewMessages } from './prompts.js';
 
 const BREATHING_OPTIONS = ['平缓无喘', '明显急促', '喘不过气'];
@@ -506,6 +506,12 @@ async function submitReview() {
       const data = Object.assign({}, res.data || {}, { __reasoning: res.reasoning || '' });
       proposal = normalizeProposal(data, plan, workoutId);
     } catch (err) {
+      if (err && err.code === 'auth' && err.status === 401 && !isCustomMode()) {
+        review.busy = false;
+        renderStep1();
+        if (deps.showToast) deps.showToast('登录已过期，请重新登录后继续提交（已保留填写内容）');
+        return;
+      }
       proposal = offlineProposal(err);
     }
   } else {
