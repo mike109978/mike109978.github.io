@@ -9,9 +9,9 @@
 import {
   loadProfile, saveProfile, normalizePlan, savePlan,
   escapeHtml, targetLabel, PROFILE_DIMENSIONS, clone
-} from './storage.js?v=20261215b';
-import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215b';
-import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215b';
+} from './storage.js?v=20261215c';
+import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215c';
+import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215c';
 
 const DIM_KEYS = PROFILE_DIMENSIONS.map(d => d.key);
 
@@ -256,6 +256,8 @@ async function generatePlan() {
     intake.pendingPlan = plan;
     renderPlanPreview(plan);
     $('intake-plan-box').classList.remove('hidden');
+    const planBox = $('intake-plan-box');
+    try { planBox.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* ignore */ }
     intake.messages.push({
       role: 'assistant',
       content: '我已根据你的体能档案生成了一套专属训练方案，请查看下方预览卡片，确认无误后点击「确认并覆盖生效课表」。'

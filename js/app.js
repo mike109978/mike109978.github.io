@@ -8,12 +8,12 @@ import {
   clone, formatDateKey, formatSec, escapeHtml, isTimerExercise, targetLabel, genId,
   loadConfig, saveConfig, loadPlan, savePlan, defaultPlan, loadLogs,
   isCloudSession, exportBackup, importBackup
-} from './storage.js?v=20261215b';
-import { initPlayer, startWorkout } from './player.js?v=20261215b';
-import { initIntake, refreshIntakeEntry, resetIntakeState } from './intake.js?v=20261215b';
-import { initReview, openReview } from './review.js?v=20261215b';
-import { initAuth } from './auth.js?v=20261215b';
-import { testConnection, describeError, isLLMConfigured, isCustomMode } from './llm.js?v=20261215b';
+} from './storage.js?v=20261215c';
+import { initPlayer, startWorkout } from './player.js?v=20261215c';
+import { initIntake, refreshIntakeEntry, resetIntakeState } from './intake.js?v=20261215c';
+import { initReview, openReview } from './review.js?v=20261215c';
+import { initAuth } from './auth.js?v=20261215c';
+import { testConnection, describeError, isLLMConfigured, isCustomMode } from './llm.js?v=20261215c';
 
 const state = {
   plan: null,
@@ -756,6 +756,7 @@ function boot() {
       state.plan = saved || loadPlan();
       const iv = $('view-intake');
       if (iv) iv.classList.add('hidden');
+      switchTab('train');
       renderTrainTab();
       refreshIntakeEntry();
     }
