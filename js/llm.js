@@ -117,29 +117,77 @@ async function postOnce(url, headers, payload, timeoutMs, options) {
   return data;
 }
 
-export function extractJson(text) {
-  let s = String(text == null ? '' : text).trim();
-  if (!s) throw new LLMError('模型返回内容为空', 'parse');
+function normalizeModelText(text) {
+  let s = String(text == null ? '' : text);
+  // 去 BOM / 零宽字符
+  s = s.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\u2060]/g, '');
+  // 去掉推理模型可能输出的 <think>...</think> 段
+  s = s.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '');
+  s = s.trim();
   // 去掉 markdown 代码块围栏
   if (s.startsWith('```')) {
     s = s.replace(/^```[a-zA-Z0-9_-]*\s*/, '').replace(/\s*```$/, '').trim();
   }
-  // 尝试直接解析
+  return s;
+}
+
+function tryParseObject(str) {
   try {
-    const v = JSON.parse(s);
-    if (v && typeof v === 'object') return v;
-  } catch (e) { /* fallthrough */ }
+    const v = JSON.parse(str);
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+function snippetOf(s) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  return t.length > 100 ? t.slice(0, 100) + '…' : t;
+}
+
+export function extractJson(text) {
+  const s = normalizeModelText(text);
+  if (!s) throw new LLMError('模型返回内容为空', 'parse');
+  // 尝试直接解析
+  let v = tryParseObject(s);
+  if (v) return v;
+
+  // 括号配对扫描：从每个 { 开始找配对的 }，兼容前后夹杂说明文字/多余括号
+  let scanned = 0;
+  for (let i = 0; i < s.length && scanned < 25; i++) {
+    if (s[i] !== '{') continue;
+    scanned++;
+    let depth = 0, inStr = false, esc = false;
+    for (let j = i; j < s.length; j++) {
+      const ch = s[j];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          v = tryParseObject(s.slice(i, j + 1));
+          if (v) return v;
+          break;
+        }
+      }
+    }
+  }
+
   // 截取首个 { 到最后一个 }
   const start = s.indexOf('{');
   const end = s.lastIndexOf('}');
   if (start >= 0 && end > start) {
-    const candidate = s.slice(start, end + 1);
-    try {
-      const v = JSON.parse(candidate);
-      if (v && typeof v === 'object') return v;
-    } catch (e) { /* fallthrough */ }
+    v = tryParseObject(s.slice(start, end + 1));
+    if (v) return v;
   }
-  throw new LLMError('模型返回内容无法解析为 JSON', 'parse');
+  const snip = snippetOf(s);
+  throw new LLMError(`模型返回内容无法解析为 JSON${snip ? '（收到：' + snip + '）' : ''}`, 'parse');
 }
 
 function extractResponse(data) {
@@ -152,7 +200,8 @@ function extractResponse(data) {
   const reasoning = msg.reasoning_content || msg.reasoning || '';
   return {
     content: String(content == null ? '' : content),
-    reasoning: String(reasoning || '')
+    reasoning: String(reasoning || ''),
+    finishReason: String((choice && choice.finish_reason) || '')
   };
 }
 
@@ -170,7 +219,7 @@ export async function callChatJSON(opts) {
   const headers = buildHeaders(cfg);
   const worker = !isCustomMode(cfg);
   const sp = sceneProfile(scene, cfg);
-  const payload = {
+  const basePayload = {
     model: sp.model,
     messages,
     thinking: sp.thinking,
@@ -180,21 +229,54 @@ export async function callChatJSON(opts) {
   };
 
   let lastErr = null;
+  let payload = basePayload;
   for (let attempt = 0; attempt < 2; attempt++) {
     const data = await postOnce(url, headers, payload, sp.timeoutMs, { worker });
-    const { content, reasoning } = extractResponse(data);
-    try {
-      const parsed = extractJson(content);
+    const { content, reasoning, finishReason } = extractResponse(data);
+
+    let parsed = null;
+    let parseErr = null;
+    // 优先解析 content；若为空或非 JSON，再尝试从 reasoning 中提取
+    const candidates = [];
+    if (content && content.trim()) candidates.push(content);
+    if (reasoning && reasoning.trim()) candidates.push(reasoning);
+    for (const raw of candidates) {
+      try {
+        parsed = extractJson(raw);
+        break;
+      } catch (e) {
+        if (!parseErr) parseErr = e;
+      }
+    }
+    if (parsed) {
       return {
         data: parsed,
-        content,
+        content: (content && content.trim()) ? content : reasoning,
         reasoning,
         reasoningSummary: reasoning ? String(reasoning).slice(0, 1200) : '',
         model: sp.model
       };
-    } catch (e) {
-      lastErr = e;
-      // 仅解析失败时自动重试 1 次
+    }
+    if (!parseErr) {
+      parseErr = new LLMError(
+        `模型返回内容为空${finishReason ? '（finish_reason=' + finishReason + '）' : ''}`,
+        'parse'
+      );
+    }
+    lastErr = parseErr;
+
+    // 仅解析失败时自动重试 1 次：截断则提高上限，否则追加严格 JSON 提醒
+    if (attempt === 0) {
+      if (finishReason === 'length') {
+        payload = Object.assign({}, basePayload, { max_tokens: 8192 });
+      } else {
+        const msgs = Array.isArray(messages) ? messages.slice() : [];
+        msgs.push({
+          role: 'user',
+          content: '你上一次的回复不是合法 JSON。请严格只输出一个合法 JSON 对象，不要 markdown 代码块，不要任何解释或前后缀。'
+        });
+        payload = Object.assign({}, basePayload, { messages: msgs });
+      }
     }
   }
   throw lastErr || new LLMError('模型返回内容无法解析为 JSON', 'parse');
@@ -211,7 +293,7 @@ export function describeError(err, cfg) {
   if (code === 'quota') return (err && err.message) || '今日 AI 教练调用次数已达上限';
   if (code === 'timeout') return '连接超时：请检查 Worker 地址或网络';
   if (code === 'network') return '请求失败：跨域被拒、地址错误或处于离线状态';
-  if (code === 'parse') return '模型返回内容无法解析为 JSON';
+  if (code === 'parse') return (err && err.message) || '模型返回内容无法解析为 JSON';
   if (code === 'http') return err.message || '接口返回错误';
   return (err && err.message) || '未知错误';
 }
@@ -238,7 +320,14 @@ export async function testConnection(overrideConfig) {
     stream: false
   };
   const data = await postOnce(url, headers, payload, 15000, { worker });
-  const { content } = extractResponse(data);
-  extractJson(content);
+  const { content, reasoning } = extractResponse(data);
+  let ok = false;
+  for (const raw of [content, reasoning]) {
+    if (!raw || !raw.trim()) continue;
+    try { extractJson(raw); ok = true; break; } catch (e) { /* try next */ }
+  }
+  if (!ok) {
+    extractJson(content && content.trim() ? content : reasoning);
+  }
   return { ok: true, message: `连接成功（模型：${model}）`, model };
 }
