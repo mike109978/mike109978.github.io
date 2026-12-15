@@ -9,9 +9,9 @@
 import {
   loadProfile, saveProfile, normalizePlan, savePlan,
   escapeHtml, targetLabel, PROFILE_DIMENSIONS, clone
-} from './storage.js?v=20261215f';
-import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215f';
-import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215f';
+} from './storage.js?v=20261215g';
+import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215g';
+import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215g';
 
 const DIM_KEYS = PROFILE_DIMENSIONS.map(d => d.key);
 
@@ -272,6 +272,10 @@ export function extractPlanWorkouts(raw) {
     if (Array.isArray(node)) {
       if (node.length && node.some(isWorkoutLike)) arrays.push(node);
       else node.forEach(v => walk(v, depth + 1));
+      return;
+    }
+    if (isWorkoutLike(node)) {
+      arrays.push([node]);
       return;
     }
     const vals = Object.values(node);

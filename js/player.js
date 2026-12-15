@@ -9,7 +9,7 @@
 import {
   loadPlan, loadSettings, saveSettings, clone, formatSec, isTimerExercise,
   effectiveDuration, targetLabel, modeLabel, cueText
-} from './storage.js?v=20261215f';
+} from './storage.js?v=20261215g';
 
 const RING_CIRC = 2 * Math.PI * 106;
 
