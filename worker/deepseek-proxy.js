@@ -8,6 +8,7 @@
 //   COACH_KV          KV 命名空间（必须绑定）
 //   DEEPSEEK_API_KEY  Secret，DeepSeek 官方 API Key
 //   INVITE_CODE       Secret/Text，注册邀请码（兼容旧变量 ACCESS_PIN）
+//   DAILY_CHAT_LIMIT  可选，每用户每天 AI 调用上限（默认 30）
 
 const ALLOWED_ORIGIN = 'https://mike109978.github.io';
 const SESSION_TTL = 2592000;        // 30 天
@@ -193,17 +194,25 @@ async function handleDataPost(body, env, username, origin) {
   return jsonResponse({ ok: true, username, updatedAt: payload.updatedAt }, 200, origin);
 }
 
+function dailyChatLimit(env) {
+  const n = parseInt(env && env.DAILY_CHAT_LIMIT, 10);
+  return Number.isFinite(n) && n > 0 ? n : DAILY_CHAT_LIMIT;
+}
+
 async function handleChat(request, env, origin, session) {
+  const limit = dailyChatLimit(env);
   const today = new Date().toISOString().slice(0, 10);
   const quotaKey = `quota:${session.username}:${today}`;
   const used = parseInt(await env.COACH_KV.get(quotaKey) || '0', 10) || 0;
-  if (used >= DAILY_CHAT_LIMIT) {
+  if (used >= limit) {
     return jsonResponse(
-      { error: 'Too Many Requests', message: `今日 AI 教练调用次数已达上限（每日 ${DAILY_CHAT_LIMIT} 次）` },
+      {
+        error: 'Too Many Requests',
+        message: `今日 AI 教练调用次数已达上限（每日 ${limit} 次，北京时间次日 08:00 重置）`
+      },
       429, origin
     );
   }
-  await env.COACH_KV.put(quotaKey, String(used + 1), { expirationTtl: QUOTA_TTL });
 
   if (!env.DEEPSEEK_API_KEY) {
     return jsonResponse({ error: 'Missing DEEPSEEK_API_KEY secret' }, 500, origin);
@@ -212,6 +221,7 @@ async function handleChat(request, env, origin, session) {
   if (!body) {
     return jsonResponse({ error: 'Invalid JSON body' }, 400, origin);
   }
+  await env.COACH_KV.put(quotaKey, String(used + 1), { expirationTtl: QUOTA_TTL });
 
   // 透传允许的字段
   const passthrough = [
