@@ -6,7 +6,7 @@
    · 双场景模型/思考模式路由 + JSON 健壮解析 + 失败重试 1 次 + 连接测试
    ========================================================================== */
 
-import { loadConfig, getSessionToken, notifyUnauthorized, getWorkerBaseUrl } from './storage.js?v=20261215c';
+import { loadConfig, getSessionToken, notifyUnauthorized, getWorkerBaseUrl } from './storage.js?v=20261215d';
 
 export class LLMError extends Error {
   constructor(message, code, status) {
@@ -57,8 +57,8 @@ export function sceneProfile(scene, cfg) {
   if (scene === 'intake') {
     return {
       model: String(cfg.fastModel || 'deepseek-flash'),
-      thinking: { type: 'disabled' },
-      timeoutMs: 30000
+      thinking: { type: 'enabled' },
+      timeoutMs: 60000
     };
   }
   return {

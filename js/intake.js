@@ -9,9 +9,9 @@
 import {
   loadProfile, saveProfile, normalizePlan, savePlan,
   escapeHtml, targetLabel, PROFILE_DIMENSIONS, clone
-} from './storage.js?v=20261215c';
-import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215c';
-import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215c';
+} from './storage.js?v=20261215d';
+import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215d';
+import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215d';
 
 const DIM_KEYS = PROFILE_DIMENSIONS.map(d => d.key);
 
@@ -79,9 +79,16 @@ function renderProgress() {
 
 function renderChat() {
   const chatEl = $('intake-chat');
-  const rows = intake.messages.map(m => {
+  const rows = [];
+  intake.messages.forEach(m => {
     const role = m.role === 'user' ? 'user' : 'assistant';
-    return `<div class="chat-bubble ${role}">${escapeHtml(m.content)}</div>`;
+    rows.push(`<div class="chat-bubble ${role}">${escapeHtml(m.content)}</div>`);
+    if (m.role === 'assistant' && m.reasoning) {
+      rows.push(`<details class="thinking-block chat-thinking" open>
+        <summary>教练思考过程</summary>
+        <div class="thinking-content">${escapeHtml(m.reasoning)}</div>
+      </details>`);
+    }
   });
   if (intake.busy) {
     rows.push('<div class="chat-bubble assistant pending">教练正在思考…</div>');
@@ -198,7 +205,8 @@ async function sendMessage(text) {
     saveProfile(intake.profile);
 
     const reply = String(d.coach_reply || '我已经记录下这些信息，请继续告诉我更多细节。');
-    intake.messages.push({ role: 'assistant', content: reply });
+    const reasoning = String(res.reasoning || '').trim();
+    intake.messages.push({ role: 'assistant', content: reply, reasoning });
     intake.quickReplies = Array.isArray(d.quick_replies)
       ? d.quick_replies.map(String).filter(Boolean).slice(0, 4)
       : [];
@@ -214,8 +222,11 @@ async function sendMessage(text) {
   }
 }
 
-function renderPlanPreview(plan) {
+function renderPlanPreview(plan, reasoning) {
   const el = $('intake-plan-preview');
+  const think = reasoning
+    ? `<details class="thinking-block" open><summary>教练排课思考过程</summary><div class="thinking-content">${escapeHtml(reasoning)}</div></details>`
+    : '';
   const summary = plan.planSummary
     ? `<p class="modal-desc">${escapeHtml(plan.planSummary)}</p>` : '';
   const days = (plan.workouts || []).map(w => {
@@ -229,7 +240,7 @@ function renderPlanPreview(plan) {
       ${rows}
     </div>`;
   }).join('');
-  el.innerHTML = summary + days;
+  el.innerHTML = think + summary + days;
 }
 
 async function generatePlan() {
@@ -254,7 +265,8 @@ async function generatePlan() {
     }
     const plan = normalizePlan({ workouts: rawWorkouts, planSummary: d.plan_summary || '' });
     intake.pendingPlan = plan;
-    renderPlanPreview(plan);
+    const planReasoning = String(res.reasoning || '').trim();
+    renderPlanPreview(plan, planReasoning);
     $('intake-plan-box').classList.remove('hidden');
     const planBox = $('intake-plan-box');
     try { planBox.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* ignore */ }

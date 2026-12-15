@@ -6,9 +6,9 @@
 import {
   loadPlan, savePlan, loadProfile, loadLogs, addLog,
   normalizeExercise, formatDateKey, formatSec, escapeHtml, clone
-} from './storage.js?v=20261215c';
-import { callChatJSON, isLLMConfigured, describeError, isCustomMode } from './llm.js?v=20261215c';
-import { buildReviewMessages } from './prompts.js?v=20261215c';
+} from './storage.js?v=20261215d';
+import { callChatJSON, isLLMConfigured, describeError, isCustomMode } from './llm.js?v=20261215d';
+import { buildReviewMessages } from './prompts.js?v=20261215d';
 
 const BREATHING_OPTIONS = ['平缓无喘', '明显急促', '喘不过气'];
 const MUSCLE_OPTIONS = ['几乎无感', '微胀偏轻', '充血发抖黄金区', '完全力竭'];
@@ -435,8 +435,8 @@ function renderStep2() {
     html += `<div class="review-mode-note offline">建议近期安排减载恢复（开启减载模式：组数减半、体感控在 6 分）。</div>`;
   }
   if (p.reasoning) {
-    html += `<details class="thinking-block">
-      <summary>展开查看教练思考过程</summary>
+    html += `<details class="thinking-block" open>
+      <summary>教练思考过程</summary>
       <div class="thinking-content">${escapeHtml(p.reasoning)}</div>
     </details>`;
   }
