@@ -9,9 +9,9 @@
 import {
   loadProfile, saveProfile, normalizePlan, savePlan,
   escapeHtml, targetLabel, PROFILE_DIMENSIONS, clone
-} from './storage.js?v=20261215e';
-import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215e';
-import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215e';
+} from './storage.js?v=20261215f';
+import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215f';
+import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215f';
 
 const DIM_KEYS = PROFILE_DIMENSIONS.map(d => d.key);
 
@@ -243,6 +243,54 @@ function renderPlanPreview(plan, reasoning) {
   el.innerHTML = think + summary + days;
 }
 
+function exercisesOf(w) {
+  if (!isPlainObject(w)) return [];
+  if (Array.isArray(w.exercises)) return w.exercises;
+  if (Array.isArray(w.items)) return w.items;
+  if (Array.isArray(w.actions)) return w.actions;
+  if (Array.isArray(w.moves)) return w.moves;
+  return [];
+}
+
+function isWorkoutLike(w) {
+  return exercisesOf(w).length > 0;
+}
+
+function canonicalWorkout(w) {
+  return Object.assign({}, w, { exercises: exercisesOf(w) });
+}
+
+/** 从模型返回的 JSON 中尽可能提取课表数组（兼容 workouts 被包在其他键/对象映射里的情况） */
+export function extractPlanWorkouts(raw) {
+  const root = (raw && typeof raw === 'object') ? raw : null;
+  if (!root) return { workouts: [], planSummary: '' };
+  const arrays = [];
+  const seen = new Set();
+  const walk = (node, depth) => {
+    if (!node || typeof node !== 'object' || depth > 5 || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      if (node.length && node.some(isWorkoutLike)) arrays.push(node);
+      else node.forEach(v => walk(v, depth + 1));
+      return;
+    }
+    const vals = Object.values(node);
+    if (!isWorkoutLike(node) && vals.some(isWorkoutLike)) {
+      arrays.push(vals.filter(isWorkoutLike));
+      return;
+    }
+    vals.forEach(v => walk(v, depth + 1));
+  };
+  walk(root, 0);
+  const workouts = arrays.length ? arrays[0].filter(isWorkoutLike).map(canonicalWorkout) : [];
+  const plan = isPlainObject(root.plan) ? root.plan : {};
+  const planSummary = String(
+    root.plan_summary || root.planSummary || root.summary ||
+    plan.plan_summary || plan.planSummary || plan.summary || ''
+  );
+  return { workouts, planSummary };
+}
+
 async function generatePlan() {
   if (intake.busy) return;
   if (!isLLMConfigured()) {
@@ -254,16 +302,37 @@ async function generatePlan() {
   renderAll();
 
   try {
-    const res = await callChatJSON({
+    let res = await callChatJSON({
       scene: 'plan',
       messages: buildPlanMessages(intake.profile)
     });
-    const d = res.data || {};
-    const rawWorkouts = Array.isArray(d.workouts) ? d.workouts : [];
-    if (!rawWorkouts.length) {
-      throw new Error('模型未返回有效课表（workouts 为空）');
+    let d = res.data || {};
+    let found = extractPlanWorkouts(d);
+
+    // 结构不符时补一次纠正重试（仅 1 次）
+    if (!found.workouts.length) {
+      try {
+        const retryMsgs = buildPlanMessages(intake.profile);
+        if (res.content) retryMsgs.push({ role: 'assistant', content: String(res.content).slice(0, 8000) });
+        retryMsgs.push({
+          role: 'user',
+          content: '你上一次输出的 JSON 缺少非空的 workouts 数组（或格式不符）。请严格只输出一个合法 JSON 对象，顶层必须包含非空数组字段 "workouts"；每个课表对象包含 id、code、name、recLabel、recDays、exercises（非空数组）；不要 markdown、不要任何解释。'
+        });
+        const res2 = await callChatJSON({ scene: 'plan', messages: retryMsgs });
+        const found2 = extractPlanWorkouts(res2.data || {});
+        if (found2.workouts.length) {
+          res = res2;
+          d = res2.data || {};
+          found = found2;
+        }
+      } catch (e) { /* 保留首次失败信息 */ }
     }
-    const plan = normalizePlan({ workouts: rawWorkouts, planSummary: d.plan_summary || '' });
+
+    if (!found.workouts.length) {
+      const keys = Object.keys(d || {}).slice(0, 12).join('、');
+      throw new Error(`模型未返回有效课表（workouts 为空${keys ? '，顶层字段：' + keys : ''}）`);
+    }
+    const plan = normalizePlan({ workouts: found.workouts, planSummary: found.planSummary });
     intake.pendingPlan = plan;
     const planReasoning = String(res.reasoning || '').trim();
     renderPlanPreview(plan, planReasoning);

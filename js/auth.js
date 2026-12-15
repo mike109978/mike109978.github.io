@@ -11,7 +11,7 @@ import {
   setUnauthorizedHandler, syncNow,
   hasLegacyUnmigratedData, importLegacyLocalData, dismissLegacyPrompt,
   getCurrentMeta
-} from './storage.js?v=20261215e';
+} from './storage.js?v=20261215f';
 
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 

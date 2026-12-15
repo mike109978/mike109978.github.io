@@ -111,6 +111,7 @@ ${DIMENSION_HINTS}
 5. 力量动作 target 控制在 5~12 次，静态计时 20~45 秒，不要设计 20 次以上或 90 秒以上的堆量动作。
 6. cap/reset 分别为封顶与升级重置值：计次类建议 cap 12 / reset 6~8，静态类 cap 45 / reset 25~30。
 7. 每个动作必须有唯一、清晰的中文名称与 cues；所有字段齐全。
+8. 最外层 JSON 对象必须直接包含非空数组字段 "workouts"（硬性要求，不要改名为 days/plan/schedule，也不要嵌套在其它键里）；每个课表的 exercises 也必须是非空数组。
 
 体能档案（json）：
 ${compactProfile(profile)}`;

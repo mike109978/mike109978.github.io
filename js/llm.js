@@ -6,7 +6,7 @@
    · 双场景模型/思考模式路由 + JSON 健壮解析 + 失败重试 1 次 + 连接测试
    ========================================================================== */
 
-import { loadConfig, getSessionToken, notifyUnauthorized, getWorkerBaseUrl } from './storage.js?v=20261215e';
+import { loadConfig, getSessionToken, notifyUnauthorized, getWorkerBaseUrl } from './storage.js?v=20261215f';
 
 export class LLMError extends Error {
   constructor(message, code, status) {
