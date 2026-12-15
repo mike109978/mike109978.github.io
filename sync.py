@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 F:\\临时\\code_artifact.html 自动同步到 GitHub Pages 仓库并推送。
+"""把 code_artifact.html 自动同步到 GitHub Pages 仓库（index.html）并推送。
 
 由 Windows 计划任务每分钟调用一次；无变化时静默退出。
 """
@@ -11,8 +11,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-SRC = Path(os.environ.get("CODE_ARTIFACT_SRC", r"F:\临时\code_artifact.html"))
 REPO = Path(__file__).resolve().parent
+SRC = Path(os.environ.get("CODE_ARTIFACT_SRC", str(REPO / "code_artifact.html")))
 DEST = REPO / "index.html"
 LOG = REPO / "sync.log"
 LOCK = REPO / ".sync.lock"
