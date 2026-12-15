@@ -1116,9 +1116,45 @@
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
+    .lock-gate {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: var(--bg, #0D0F12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .lock-gate.hidden { display: none; }
+    .lock-box {
+      width: 100%;
+      max-width: 340px;
+      background: var(--card, #171A1F);
+      border: 1px solid var(--border, #262B33);
+      border-radius: 18px;
+      padding: 28px 22px;
+      text-align: center;
+    }
+    .lock-icon { font-size: 34px; margin-bottom: 10px; }
+    .lock-title { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+    .lock-sub { font-size: 13px; color: var(--text-secondary, #9AA3AE); margin-bottom: 18px; }
+    .lock-box .field-input { width: 100%; text-align: center; letter-spacing: 4px; margin-bottom: 8px; }
+    .lock-error { min-height: 18px; font-size: 12px; color: var(--coral, #FF6B6B); margin-bottom: 10px; }
   </style>
 </head>
 <body>
+  <div id="lock-gate" class="lock-gate">
+    <div class="lock-box">
+      <div class="lock-icon">🔒</div>
+      <h2 class="lock-title">极简力量训练</h2>
+      <p class="lock-sub">请输入访问密码</p>
+      <input id="lock-input" class="field-input" type="password" inputmode="numeric" autocomplete="off" placeholder="访问密码">
+      <div id="lock-error" class="lock-error"></div>
+      <button id="lock-submit" class="btn-block btn-emerald">解锁</button>
+    </div>
+  </div>
+
   <div class="app-shell">
     <!-- ======================================================================
          Tab 1：训练首页
@@ -1216,6 +1252,7 @@
       </div>
       <div class="card" style="display:flex;flex-direction:column;gap:10px;">
         <button class="btn-block btn-elevated" id="btn-open-backup">导出 / 导入 JSON 备份</button>
+        <button class="btn-block btn-elevated" id="btn-lock-gate">锁定页面（需重新输入密码）</button>
         <button class="btn-block btn-coral-outline" id="btn-reset-all">重置为初始高阶课表</button>
       </div>
     </main>
@@ -3082,10 +3119,116 @@
       }
 
       /* ======================================================================
+         10.5 访问密码门（SHA-256 校验，仅前端门锁）
+         ====================================================================== */
+      const GATE_STORAGE_KEY = 'mst_pro_gate_v1';
+      const GATE_HASH = 'a9fd95f5f6cc09fb1e8fb776c46a9304c5efa30acfc8529efd18db759994f61a';
+
+      function sha256Hex(str) {
+        function rr(x, n) { return (x >>> n) | (x << (32 - n)); }
+        const K = [
+          0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+          0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+          0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+          0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+          0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+          0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+          0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+          0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+        ];
+        const bytes = [];
+        for (let i = 0; i < str.length; i++) {
+          let c = str.charCodeAt(i);
+          if (c < 0x80) bytes.push(c);
+          else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+          else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+        }
+        const bitLen = bytes.length * 8;
+        bytes.push(0x80);
+        while (bytes.length % 64 !== 56) bytes.push(0);
+        const hi = Math.floor(bitLen / 0x100000000);
+        bytes.push((hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255);
+        bytes.push((bitLen >>> 24) & 255, (bitLen >>> 16) & 255, (bitLen >>> 8) & 255, bitLen & 255);
+        let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+        const w = new Array(64);
+        for (let off = 0; off < bytes.length; off += 64) {
+          for (let i = 0; i < 16; i++) {
+            w[i] = ((bytes[off + i * 4] << 24) | (bytes[off + i * 4 + 1] << 16) | (bytes[off + i * 4 + 2] << 8) | bytes[off + i * 4 + 3]) >>> 0;
+          }
+          for (let i = 16; i < 64; i++) {
+            const s0 = rr(w[i - 15], 7) ^ rr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+            const s1 = rr(w[i - 2], 17) ^ rr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+          }
+          let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+          for (let i = 0; i < 64; i++) {
+            const S1 = rr(e, 6) ^ rr(e, 11) ^ rr(e, 25);
+            const ch = (e & f) ^ (~e & g);
+            const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+            const S0 = rr(a, 2) ^ rr(a, 13) ^ rr(a, 22);
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const t2 = (S0 + maj) >>> 0;
+            h = g; g = f; f = e; e = (d + t1) >>> 0;
+            d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+          }
+          H = [
+            (H[0] + a) >>> 0, (H[1] + b) >>> 0, (H[2] + c) >>> 0, (H[3] + d) >>> 0,
+            (H[4] + e) >>> 0, (H[5] + f) >>> 0, (H[6] + g) >>> 0, (H[7] + h) >>> 0
+          ];
+        }
+        return H.map(x => x.toString(16).padStart(8, '0')).join('');
+      }
+
+      function initGate() {
+        const gate = document.getElementById('lock-gate');
+        const shell = document.querySelector('.app-shell');
+        const input = document.getElementById('lock-input');
+        const errEl = document.getElementById('lock-error');
+        const btn = document.getElementById('lock-submit');
+
+        function lock() {
+          document.body.style.overflow = 'hidden';
+          shell.style.visibility = 'hidden';
+          gate.classList.remove('hidden');
+          input.value = '';
+          errEl.textContent = '';
+          setTimeout(() => { try { input.focus(); } catch (e) {} }, 60);
+        }
+        function unlock() {
+          document.body.style.overflow = '';
+          shell.style.visibility = '';
+          gate.classList.add('hidden');
+        }
+        function tryUnlock() {
+          const val = input.value.trim();
+          if (!val) { errEl.textContent = '请输入密码'; return; }
+          if (sha256Hex(val) === GATE_HASH) {
+            try { localStorage.setItem(GATE_STORAGE_KEY, GATE_HASH); } catch (e) {}
+            unlock();
+          } else {
+            errEl.textContent = '密码错误，请重试';
+            input.select();
+          }
+        }
+
+        btn.addEventListener('click', tryUnlock);
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') tryUnlock(); });
+        document.getElementById('btn-lock-gate').addEventListener('click', () => {
+          try { localStorage.removeItem(GATE_STORAGE_KEY); } catch (e) {}
+          lock();
+        });
+
+        let unlocked = false;
+        try { unlocked = localStorage.getItem(GATE_STORAGE_KEY) === GATE_HASH; } catch (e) {}
+        if (unlocked) unlock(); else lock();
+      }
+
+      /* ======================================================================
          11. 启动应用
          ====================================================================== */
       loadState();
       bindEvents();
+      initGate();
       renderTrainTab();
     })();
   </script>
