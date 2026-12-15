@@ -48,22 +48,9 @@ def acquire_lock() -> bool:
 
 
 def main() -> int:
-    if not SRC.exists():
-        return 0
     if not acquire_lock():
         return 0
     try:
-        if not DEST.exists() or SRC.read_bytes() != DEST.read_bytes():
-            shutil.copyfile(SRC, DEST)
-            r = git("add", "index.html")
-            if r.returncode != 0:
-                log(f"git add 失败: {r.stderr.strip()}")
-                return 1
-            r = git("commit", "-m", f"Sync code_artifact.html {datetime.now():%Y-%m-%d %H:%M}")
-            if r.returncode != 0 and "nothing to commit" not in (r.stdout + r.stderr):
-                log(f"git commit 失败: {r.stderr.strip()}")
-                return 1
-            log("检测到更新，已提交")
         # 任何未推送的提交（含上次推送失败残留）都尝试推送
         r = git("rev-list", "--count", "origin/main..HEAD")
         ahead = int(r.stdout.strip() or "0") if r.returncode == 0 else 0
