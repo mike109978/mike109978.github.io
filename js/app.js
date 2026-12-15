@@ -8,12 +8,12 @@ import {
   clone, formatDateKey, formatSec, escapeHtml, isTimerExercise, targetLabel, genId,
   loadConfig, saveConfig, loadPlan, savePlan, defaultPlan, loadLogs,
   isCloudSession, exportBackup, importBackup
-} from './storage.js?v=20261215d';
-import { initPlayer, startWorkout } from './player.js?v=20261215d';
-import { initIntake, refreshIntakeEntry, resetIntakeState } from './intake.js?v=20261215d';
-import { initReview, openReview } from './review.js?v=20261215d';
-import { initAuth } from './auth.js?v=20261215d';
-import { testConnection, describeError, isLLMConfigured, isCustomMode } from './llm.js?v=20261215d';
+} from './storage.js?v=20261215e';
+import { initPlayer, startWorkout } from './player.js?v=20261215e';
+import { initIntake, refreshIntakeEntry, resetIntakeState } from './intake.js?v=20261215e';
+import { initReview, openReview } from './review.js?v=20261215e';
+import { initAuth } from './auth.js?v=20261215e';
+import { testConnection, describeError, isLLMConfigured, isCustomMode } from './llm.js?v=20261215e';
 
 const state = {
   plan: null,

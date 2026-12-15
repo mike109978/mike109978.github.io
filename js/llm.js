@@ -6,7 +6,7 @@
    · 双场景模型/思考模式路由 + JSON 健壮解析 + 失败重试 1 次 + 连接测试
    ========================================================================== */
 
-import { loadConfig, getSessionToken, notifyUnauthorized, getWorkerBaseUrl } from './storage.js?v=20261215d';
+import { loadConfig, getSessionToken, notifyUnauthorized, getWorkerBaseUrl } from './storage.js?v=20261215e';
 
 export class LLMError extends Error {
   constructor(message, code, status) {
@@ -58,13 +58,13 @@ export function sceneProfile(scene, cfg) {
     return {
       model: String(cfg.fastModel || 'deepseek-flash'),
       thinking: { type: 'enabled' },
-      timeoutMs: 60000
+      timeoutMs: 90000
     };
   }
   return {
     model: String(cfg.reasoningModel || 'deepseek-v4-pro'),
     thinking: { type: 'enabled' },
-    timeoutMs: 60000
+    timeoutMs: 180000
   };
 }
 
@@ -291,7 +291,7 @@ export function describeError(err, cfg) {
     return isCustomMode(c) ? 'API Key 无效或未授权（401）' : ((err && err.message) || '登录已过期，请重新登录');
   }
   if (code === 'quota') return (err && err.message) || '今日 AI 教练调用次数已达上限';
-  if (code === 'timeout') return '连接超时：请检查 Worker 地址或网络';
+  if (code === 'timeout') return '连接超时：模型深度思考耗时较长或网络异常，请稍后重试';
   if (code === 'network') return '请求失败：跨域被拒、地址错误或处于离线状态';
   if (code === 'parse') return (err && err.message) || '模型返回内容无法解析为 JSON';
   if (code === 'http') return err.message || '接口返回错误';

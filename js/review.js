@@ -6,9 +6,9 @@
 import {
   loadPlan, savePlan, loadProfile, loadLogs, addLog,
   normalizeExercise, formatDateKey, formatSec, escapeHtml, clone
-} from './storage.js?v=20261215d';
-import { callChatJSON, isLLMConfigured, describeError, isCustomMode } from './llm.js?v=20261215d';
-import { buildReviewMessages } from './prompts.js?v=20261215d';
+} from './storage.js?v=20261215e';
+import { callChatJSON, isLLMConfigured, describeError, isCustomMode } from './llm.js?v=20261215e';
+import { buildReviewMessages } from './prompts.js?v=20261215e';
 
 const BREATHING_OPTIONS = ['平缓无喘', '明显急促', '喘不过气'];
 const MUSCLE_OPTIONS = ['几乎无感', '微胀偏轻', '充血发抖黄金区', '完全力竭'];
@@ -477,7 +477,7 @@ async function submitReview() {
 
   $('review-step-1').classList.add('hidden');
   $('review-step-2').classList.remove('hidden');
-  $('review-step2-body').innerHTML = '<div class="review-loading">AI 教练正在分析你的反馈…</div>';
+  $('review-step2-body').innerHTML = '<div class="review-loading">AI 教练正在深度分析（可能需要 1~2 分钟），请稍候…</div>';
   $('btn-review-adopt').disabled = true;
   $('btn-review-skip').disabled = true;
 

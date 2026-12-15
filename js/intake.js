@@ -9,9 +9,9 @@
 import {
   loadProfile, saveProfile, normalizePlan, savePlan,
   escapeHtml, targetLabel, PROFILE_DIMENSIONS, clone
-} from './storage.js?v=20261215d';
-import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215d';
-import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215d';
+} from './storage.js?v=20261215e';
+import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261215e';
+import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261215e';
 
 const DIM_KEYS = PROFILE_DIMENSIONS.map(d => d.key);
 
@@ -91,7 +91,7 @@ function renderChat() {
     }
   });
   if (intake.busy) {
-    rows.push('<div class="chat-bubble assistant pending">教练正在思考…</div>');
+    rows.push('<div class="chat-bubble assistant pending">教练正在深度思考（可能需要 1~2 分钟），请稍候…</div>');
   }
   chatEl.innerHTML = rows.join('');
   chatEl.scrollTop = chatEl.scrollHeight;
