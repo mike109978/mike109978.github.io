@@ -1489,6 +1489,7 @@
             {
               name: '单腿蹲进阶（手枪深蹲 / 负重保加利亚分腿蹲，每侧）',
               mode: 'reps',
+              perSide: true,
               level: 1,
               sets: 4,
               reps: 7,
@@ -1501,6 +1502,7 @@
             {
               name: '单腿哑铃罗马尼亚硬拉（每侧）',
               mode: 'reps',
+              perSide: true,
               level: 1,
               sets: 4,
               reps: 8,
@@ -1511,7 +1513,7 @@
               cue: '挺直腰背、臀部后推，强力保护后链与腘绳肌'
             },
             {
-              name: '单腿靠墙静蹲（每侧）',
+              name: '双腿靠墙静蹲',
               mode: 'static',
               level: 1,
               sets: 3,
@@ -1520,11 +1522,12 @@
               cap: 45,
               reset: 25,
               rest: 75,
-              cue: '屈膝约90°、膝盖对准脚尖，高张力强健髌腱'
+              cue: '屈膝约90°、膝盖对准脚尖，背贴墙保持张力'
             },
             {
               name: '单手提箱行走（单手持重哑铃农夫走，每侧）',
               mode: 'static',
+              perSide: true,
               level: 1,
               sets: 3,
               reps: 8,
@@ -1680,6 +1683,7 @@
         try {
           const w = localStorage.getItem(STORAGE_KEYS.WORKOUTS);
           state.workouts = w ? JSON.parse(w) : clone(DEFAULT_WORKOUTS);
+          if (migrateWorkouts(state.workouts)) saveWorkouts();
         } catch (e) {
           state.workouts = clone(DEFAULT_WORKOUTS);
         }
@@ -1732,6 +1736,60 @@
         if (ex.mode === 'static' || ex.mode === 'cardio') return true;
         if (ex.mode === 'mobility') return (Number(ex.duration) || 0) > 0;
         return false;
+      }
+
+      // 单侧动作：左右两侧都要做，计时类动作总时长自动翻倍
+      function effectiveDuration(ex) {
+        const d = Math.max(1, Number(ex.duration) || 20);
+        return ex.perSide ? d * 2 : d;
+      }
+
+      function targetLabel(ex) {
+        if (isTimerExercise(ex)) {
+          const d = Number(ex.duration) || 0;
+          return ex.perSide ? `每侧${d}秒 · 共${d * 2}秒` : `${d}秒`;
+        }
+        const r = Number(ex.reps) || 0;
+        return ex.perSide ? `每侧${r}次` : `${r}次`;
+      }
+
+      function cueText(ex, fallback) {
+        let t = ex.cue || fallback;
+        if (ex.perSide) {
+          t += isTimerExercise(ex)
+            ? `　｜　左右各${ex.duration}秒（共${ex.duration * 2}秒，中途自动提示换边）`
+            : `　｜　左右各${ex.reps}次`;
+        }
+        return t;
+      }
+
+      // 兼容旧版 localStorage / JSON 备份：升级单侧标记与双腿靠墙静蹲
+      function migrateExercises(list) {
+        if (!Array.isArray(list)) return false;
+        let changed = false;
+        list.forEach(ex => {
+          if (!ex || typeof ex !== 'object') return;
+          const n = String(ex.name || '');
+          if (n.indexOf('单腿靠墙静蹲') >= 0) {
+            ex.name = '双腿靠墙静蹲';
+            ex.cue = '屈膝约90°、膝盖对准脚尖，背贴墙保持张力';
+            delete ex.perSide;
+            changed = true;
+          } else if (/单手提箱|单腿蹲|单腿哑铃罗马尼亚/.test(n) && !ex.perSide) {
+            ex.perSide = true;
+            changed = true;
+          }
+        });
+        return changed;
+      }
+      function migrateWorkouts(workouts) {
+        let changed = false;
+        (workouts || []).forEach(w => {
+          if (!w) return;
+          if (migrateExercises(w.exercises)) changed = true;
+          if (migrateExercises(w.tempBufferBackup)) changed = true;
+        });
+        return changed;
       }
 
       let toastTimer = null;
@@ -1912,7 +1970,7 @@
             const effSets = (state.deloadMode && (ex.mode === 'reps' || ex.mode === 'static'))
               ? Math.max(2, Math.floor(ex.sets / 2))
               : ex.sets;
-            const targetStr = isTimerExercise(ex) ? `${ex.duration}秒` : `${ex.reps}次`;
+            const targetStr = targetLabel(ex);
             const lvStr = (ex.mode === 'reps' || ex.mode === 'static') ? `Lv.${ex.level || 1} ` : '';
             return `
               <div class="wc-ex-row">
@@ -2031,12 +2089,13 @@
         clearTimer();
         const ex = player.exercises[player.exIndex];
         player.phase = 'work';
-        player.timeLeft = Math.max(1, Number(ex.duration) || 20);
+        player.timeLeft = effectiveDuration(ex);
         player.totalTime = player.timeLeft;
+        player.sideSwitched = !ex.perSide;
         player.paused = false;
         renderPlayer();
         playChime();
-        speak('开始');
+        speak(ex.perSide ? '开始，先做第一侧' : '开始');
         startLoop();
       }
 
@@ -2104,7 +2163,9 @@
         if (player.setIndex < ex.sets) {
           return {
             name: `${ex.name}（第 ${player.setIndex + 1}/${ex.sets} 组）`,
-            sub: isTimerExercise(ex) ? `计时 ${ex.duration} 秒` : `目标 ${ex.reps} 次`,
+            sub: isTimerExercise(ex)
+              ? `计时 ${ex.perSide ? `每侧${ex.duration}秒（共${ex.duration * 2}秒）` : `${ex.duration} 秒`}`
+              : `目标 ${ex.perSide ? `每侧${ex.reps} 次` : `${ex.reps} 次`}`,
             spoken: `${ex.name.split('（')[0]}第${player.setIndex + 1}组`
           };
         }
@@ -2112,7 +2173,7 @@
         if (nx) {
           return {
             name: `下一动作：${nx.name}`,
-            sub: `${nx.sets} 组 · ${isTimerExercise(nx) ? `${nx.duration} 秒` : `${nx.reps} 次`}`,
+            sub: `${nx.sets} 组 · ${targetLabel(nx)}`,
             spoken: `下一个动作${nx.name.split('（')[0]}`
           };
         }
@@ -2132,6 +2193,12 @@
           }
 
           player.timeLeft--;
+          if (player.phase === 'work' && isTimerExercise(ex) && ex.perSide && !player.sideSwitched && player.timeLeft <= (Number(ex.duration) || 0)) {
+            player.sideSwitched = true;
+            playChime();
+            speak('换边');
+            showToast('换边：另一侧开始');
+          }
           if (player.timeLeft > 0 && player.timeLeft <= 3) playTick();
 
           if (player.timeLeft <= 0) {
@@ -2195,7 +2262,7 @@
           repsWrap.classList.add('hidden');
           cueBox.classList.remove('hidden');
           nextBox.classList.add('hidden');
-          cueBox.textContent = ex.cue || '调整呼吸与姿态，准备开始。';
+          cueBox.textContent = cueText(ex, '调整呼吸与姿态，准备开始。');
           document.getElementById('ctrl-prep').classList.remove('hidden');
           updateRing();
         } else if (player.phase === 'work') {
@@ -2206,7 +2273,7 @@
           nameEl.textContent = ex.name;
           cueBox.classList.remove('hidden');
           nextBox.classList.add('hidden');
-          cueBox.textContent = ex.cue || '专注动作控制与节奏。';
+          cueBox.textContent = cueText(ex, '专注动作控制与节奏。');
 
           if (isTimerExercise(ex)) {
             ringWrap.classList.remove('hidden');
@@ -2217,7 +2284,7 @@
           } else {
             ringWrap.classList.add('hidden');
             repsWrap.classList.remove('hidden');
-            document.getElementById('player-reps-val').textContent = `${ex.reps} 次`;
+            document.getElementById('player-reps-val').textContent = `${ex.perSide ? `每侧${ex.reps}` : `${ex.reps}`} 次`;
             document.getElementById('player-reps-elapsed').textContent = `本组已用时 ${formatSec(player.elapsedWork)}`;
             const isLast = player.setIndex >= ex.sets && player.exIndex >= player.exercises.length - 1;
             document.getElementById('btn-reps-done').textContent = isLast ? '完成最后一组 · 进入打分' : '完成本组，进入休息';
