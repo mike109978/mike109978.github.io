@@ -429,9 +429,8 @@ export function getSessionToken() {
   return s && s.mode === 'cloud' && s.token ? String(s.token) : '';
 }
 
-export function getWorkerBaseUrl(cfg) {
-  const c = cfg || loadConfig();
-  let base = String(c.workerUrl || '').trim() || DEFAULT_WORKER_URL;
+export function getWorkerBaseUrl() {
+  let base = DEFAULT_WORKER_URL;
   base = base.replace(/\/+$/, '');
   base = base.replace(/\/api\/(chat|data)$/i, '');
   return base.replace(/\/+$/, '');
@@ -792,7 +791,8 @@ export function loadConfig() {
     const raw = lsGet(KEYS.CONFIG);
     if (!raw) return clone(DEFAULT_CONFIG);
     const merged = Object.assign(clone(DEFAULT_CONFIG), JSON.parse(raw));
-    if (!String(merged.workerUrl || '').trim()) merged.workerUrl = DEFAULT_WORKER_URL;
+    // 服务器地址固定为内置 Worker，忽略本机残留的旧地址，避免仍请求已失效的服务器
+    merged.workerUrl = DEFAULT_WORKER_URL;
     return merged;
   } catch (e) {
     return clone(DEFAULT_CONFIG);
@@ -800,7 +800,7 @@ export function loadConfig() {
 }
 export function saveConfig(cfg) {
   const merged = Object.assign(clone(DEFAULT_CONFIG), cfg || {});
-  if (!String(merged.workerUrl || '').trim()) merged.workerUrl = DEFAULT_WORKER_URL;
+  merged.workerUrl = DEFAULT_WORKER_URL;
   lsSet(KEYS.CONFIG, JSON.stringify(merged));
   return merged;
 }

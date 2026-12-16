@@ -9,9 +9,9 @@
 import {
   loadProfile, saveProfile, normalizePlan, savePlan,
   escapeHtml, targetLabel, PROFILE_DIMENSIONS, clone
-} from './storage.js?v=20261216a';
-import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261216a';
-import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261216a';
+} from './storage.js?v=20261216b';
+import { callChatJSON, isLLMConfigured, describeError } from './llm.js?v=20261216b';
+import { buildIntakeMessages, buildPlanMessages } from './prompts.js?v=20261216b';
 
 const DIM_KEYS = PROFILE_DIMENSIONS.map(d => d.key);
 

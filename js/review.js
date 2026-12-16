@@ -6,9 +6,9 @@
 import {
   loadPlan, savePlan, loadProfile, loadLogs, addLog,
   normalizeExercise, formatDateKey, formatSec, escapeHtml, clone
-} from './storage.js?v=20261216a';
-import { callChatJSON, isLLMConfigured, describeError, isCustomMode } from './llm.js?v=20261216a';
-import { buildReviewMessages } from './prompts.js?v=20261216a';
+} from './storage.js?v=20261216b';
+import { callChatJSON, isLLMConfigured, describeError, isCustomMode } from './llm.js?v=20261216b';
+import { buildReviewMessages } from './prompts.js?v=20261216b';
 
 const BREATHING_OPTIONS = ['平缓无喘', '明显急促', '喘不过气'];
 const MUSCLE_OPTIONS = ['几乎无感', '微胀偏轻', '充血发抖黄金区', '完全力竭'];

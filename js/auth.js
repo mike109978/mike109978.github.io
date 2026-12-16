@@ -11,7 +11,7 @@ import {
   setUnauthorizedHandler, syncNow,
   hasLegacyUnmigratedData, importLegacyLocalData, dismissLegacyPrompt,
   getCurrentMeta, DEFAULT_WORKER_URL
-} from './storage.js?v=20261216a';
+} from './storage.js?v=20261216b';
 
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 
@@ -50,15 +50,10 @@ function toast(msg) {
 
 /* ------------------------------ 服务器地址与请求 ------------------------------ */
 function resolveWorkerBase() {
-  const cfg = loadConfig();
-  let base = String(cfg.workerUrl || '').trim() || DEFAULT_WORKER_URL;
+  let base = DEFAULT_WORKER_URL;
   base = base.replace(/\/+$/, '');
   base = base.replace(/\/api\/(chat|data)$/i, '');
-  base = base.replace(/\/+$/, '');
-  if ((cfg.workerUrl || '') !== base) {
-    saveConfig(Object.assign(cfg, { workerUrl: base }));
-  }
-  return base;
+  return base.replace(/\/+$/, '');
 }
 
 async function apiCall(path, body) {

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#0D0F12">
   <title>极简力量训练 · AI 教练</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261216a">
+  <link rel="stylesheet" href="./css/style.css?v=20261216b">
 </head>
 <body>
   <!-- ========================================================================
@@ -166,8 +166,8 @@
 
         <div id="api-worker-panel">
           <div class="field-group">
-            <label class="field-label">Worker URL</label>
-            <input class="field-input" id="api-worker-url" type="url" placeholder="https://your-worker.workers.dev" autocomplete="off">
+            <label class="field-label">Worker URL（固定）</label>
+            <input class="field-input" id="api-worker-url" type="url" placeholder="https://your-worker.workers.dev" autocomplete="off" readonly>
           </div>
           <p style="font-size:11px;color:var(--text-muted);line-height:1.5;margin:6px 0 0;">
             登录后请求会自动携带账号会话 Token（Authorization: Bearer），前端不保存 DeepSeek API Key。部署步骤见仓库 worker/README.md。
@@ -501,6 +501,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="./js/app.js?v=20261216a"></script>
+  <script type="module" src="./js/app.js?v=20261216b"></script>
 </body>
 </html>
