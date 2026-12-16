@@ -28,9 +28,11 @@ export const PROFILE_DIMENSIONS = [
   { key: 'preferences', label: '动作偏好与排斥' }
 ];
 
+export const DEFAULT_WORKER_URL = 'https://deepsek.m00578923009.workers.dev';
+
 export const DEFAULT_CONFIG = {
   mode: 'worker_proxy',
-  workerUrl: '',
+  workerUrl: DEFAULT_WORKER_URL,
   customBaseUrl: 'https://api.deepseek.com/v1',
   customApiKey: '',
   fastModel: 'deepseek-flash',
@@ -429,8 +431,7 @@ export function getSessionToken() {
 
 export function getWorkerBaseUrl(cfg) {
   const c = cfg || loadConfig();
-  let base = String(c.workerUrl || '').trim();
-  if (!base) return '';
+  let base = String(c.workerUrl || '').trim() || DEFAULT_WORKER_URL;
   base = base.replace(/\/+$/, '');
   base = base.replace(/\/api\/(chat|data)$/i, '');
   return base.replace(/\/+$/, '');
@@ -790,13 +791,16 @@ export function loadConfig() {
   try {
     const raw = lsGet(KEYS.CONFIG);
     if (!raw) return clone(DEFAULT_CONFIG);
-    return Object.assign(clone(DEFAULT_CONFIG), JSON.parse(raw));
+    const merged = Object.assign(clone(DEFAULT_CONFIG), JSON.parse(raw));
+    if (!String(merged.workerUrl || '').trim()) merged.workerUrl = DEFAULT_WORKER_URL;
+    return merged;
   } catch (e) {
     return clone(DEFAULT_CONFIG);
   }
 }
 export function saveConfig(cfg) {
   const merged = Object.assign(clone(DEFAULT_CONFIG), cfg || {});
+  if (!String(merged.workerUrl || '').trim()) merged.workerUrl = DEFAULT_WORKER_URL;
   lsSet(KEYS.CONFIG, JSON.stringify(merged));
   return merged;
 }

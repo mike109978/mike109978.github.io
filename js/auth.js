@@ -10,8 +10,8 @@ import {
   isCloudSession, getSyncState, subscribeSyncStatus,
   setUnauthorizedHandler, syncNow,
   hasLegacyUnmigratedData, importLegacyLocalData, dismissLegacyPrompt,
-  getCurrentMeta
-} from './storage.js?v=20261215g';
+  getCurrentMeta, DEFAULT_WORKER_URL
+} from './storage.js?v=20261216a';
 
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 
@@ -49,36 +49,21 @@ function toast(msg) {
 }
 
 /* ------------------------------ 服务器地址与请求 ------------------------------ */
-function getGateWorkerInput() {
-  let base = String($('auth-worker-url').value || '').trim();
+function resolveWorkerBase() {
+  const cfg = loadConfig();
+  let base = String(cfg.workerUrl || '').trim() || DEFAULT_WORKER_URL;
   base = base.replace(/\/+$/, '');
   base = base.replace(/\/api\/(chat|data)$/i, '');
-  return base.replace(/\/+$/, '');
-}
-
-function resolveWorkerBase() {
-  const gate = $('lock-gate');
-  const onGate = gate && !gate.classList.contains('hidden');
-  if (onGate) {
-    const url = getGateWorkerInput();
-    if (url && !/^https?:\/\//i.test(url)) {
-      throw new Error('Worker 地址需以 https:// 或 http:// 开头');
-    }
-    const cfg = loadConfig();
-    if ((cfg.workerUrl || '') !== url) {
-      saveConfig(Object.assign(cfg, { workerUrl: url }));
-    }
-    if (url) $('auth-worker-url').value = url;
-    return url;
+  base = base.replace(/\/+$/, '');
+  if ((cfg.workerUrl || '') !== base) {
+    saveConfig(Object.assign(cfg, { workerUrl: base }));
   }
-  let base = String(loadConfig().workerUrl || '').trim().replace(/\/+$/, '');
-  base = base.replace(/\/api\/(chat|data)$/i, '');
-  return base.replace(/\/+$/, '');
+  return base;
 }
 
 async function apiCall(path, body) {
   const base = resolveWorkerBase();
-  if (!base) throw new Error('请先展开底部「服务器 / Worker 地址配置」填写 Worker URL');
+  if (!base) throw new Error('未配置 Worker 地址');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   let res;
@@ -143,10 +128,6 @@ function lockGate() {
   const intakeView = $('view-intake');
   if (intakeView) intakeView.classList.add('hidden');
   $('lock-gate').classList.remove('hidden');
-  const cfg = loadConfig();
-  if ($('auth-worker-url')) $('auth-worker-url').value = cfg.workerUrl || '';
-  const details = document.querySelector('.auth-details');
-  if (details && !cfg.workerUrl) details.open = true;
   setAuthTab('login');
   setAuthError('');
   setGateBusy('', false);
@@ -511,10 +492,7 @@ async function submitRelogin() {
 /* ------------------------------ 初始化 ------------------------------ */
 export function initAuth(dependencies) {
   deps = Object.assign(deps, dependencies || {});
-  const cfg0 = loadConfig();
-  if ($('auth-worker-url')) $('auth-worker-url').value = cfg0.workerUrl || '';
-  const details0 = document.querySelector('.auth-details');
-  if (details0 && !cfg0.workerUrl) details0.open = true;
+  resolveWorkerBase();
 
   setUnauthorizedHandler(showRelogin);
 
@@ -536,19 +514,6 @@ export function initAuth(dependencies) {
     if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') doRegister(); });
   });
   $('btn-auth-guest').addEventListener('click', enterGuest);
-
-  const workerInput = $('auth-worker-url');
-  if (workerInput) {
-    workerInput.addEventListener('change', () => {
-      try {
-        const url = getGateWorkerInput();
-        if (url && !/^https?:\/\//i.test(url)) return;
-        const cfg = loadConfig();
-        if ((cfg.workerUrl || '') !== url) saveConfig(Object.assign(cfg, { workerUrl: url }));
-        workerInput.value = url;
-      } catch (e) { /* ignore */ }
-    });
-  }
 
   $('user-pill').addEventListener('click', openAccountModal);
   $('btn-close-account').addEventListener('click', closeAccountModal);
